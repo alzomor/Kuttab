@@ -199,5 +199,12 @@
   "ShareAppInfo": "📤 Partager l'App",
   "ShareDonationInfo": "📤 Partager les Infos de Don",
   "ShareAppInfoChooser": "Partager l'app via",
-  "ShareDonationChooser": "Partager les infos de don via"
+  "ShareDonationChooser": "Partager les infos de don via",
+
+  "HifzSettingsTitle": "Paramètres Hifz",
+  "HifzWordLookahead": "Autoriser le saut de mots dans un verset",
+  "HifzWordLookaheadCount": "Nb max de mots sautés",
+  "HifzAyaLookahead": "Autoriser le saut vers des versets suivants",
+  "HifzAyaLookaheadCount": "Nb max de versets en avance",
+  "HifzAyaLookaheadWords": "Mots vérifiés par verset"
 }

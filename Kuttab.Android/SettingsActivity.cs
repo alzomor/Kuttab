@@ -35,7 +35,21 @@ public class SettingsActivity : AppCompatActivity
     private TextView? _quranTextLabel;
     private Button? _saveButton;
     private Button? _cancelButton;
-    
+
+    // Hifz lookahead settings
+    private TextView? _hifzSettingsTitle;
+    private CheckBox? _hifzWordLookaheadCheckBox;
+    private LinearLayout? _hifzWordLookaheadRow;
+    private TextView? _hifzWordLookaheadLabel;
+    private Spinner? _hifzWordLookaheadSpinner;
+    private CheckBox? _hifzAyaLookaheadCheckBox;
+    private LinearLayout? _hifzAyaLookaheadRow;
+    private TextView? _hifzAyaLookaheadLabel;
+    private Spinner? _hifzAyaLookaheadSpinner;
+    private LinearLayout? _hifzAyaLookaheadWordsRow;
+    private TextView? _hifzAyaLookaheadWordsLabel;
+    private Spinner? _hifzAyaLookaheadWordsSpinner;
+
     // Tajweed rule selection
     private global::AndroidX.CardView.Widget.CardView? _tajweedRuleSelectionCard;
     private TextView? _tajweedRuleSelectionTitle;
@@ -66,6 +80,7 @@ public class SettingsActivity : AppCompatActivity
     private List<string> _surahDisplayNames = new();
     private List<ReciterOption> _reciterOptions = new();
     private List<int> _fontSizeOptions = new() { 12, 14, 16, 18, 20, 22, 24, 26, 28, 30, 32 };
+    private List<int> _hifzLookaheadOptions = new() { 1, 2, 3, 4, 5 };
     private List<QuranTextOption> _quranTextOptions = new()
     {
         new QuranTextOption { FileName = "quran-uthmani-ver1.2.txt", DisplayKey = "QuranTextUthmaniClean" },
@@ -176,6 +191,25 @@ public class SettingsActivity : AppCompatActivity
         _quranTextLabel = FindViewById<TextView>(Resource.Id.quranTextLabel);
         _quranTextSpinner = FindViewById<Spinner>(Resource.Id.quranTextSpinner);
 
+        // Hifz lookahead views
+        _hifzSettingsTitle = FindViewById<TextView>(Resource.Id.hifzSettingsTitle);
+        _hifzWordLookaheadCheckBox = FindViewById<CheckBox>(Resource.Id.hifzWordLookaheadCheckBox);
+        _hifzWordLookaheadRow = FindViewById<LinearLayout>(Resource.Id.hifzWordLookaheadRow);
+        _hifzWordLookaheadLabel = FindViewById<TextView>(Resource.Id.hifzWordLookaheadLabel);
+        _hifzWordLookaheadSpinner = FindViewById<Spinner>(Resource.Id.hifzWordLookaheadSpinner);
+        _hifzAyaLookaheadCheckBox = FindViewById<CheckBox>(Resource.Id.hifzAyaLookaheadCheckBox);
+        _hifzAyaLookaheadRow = FindViewById<LinearLayout>(Resource.Id.hifzAyaLookaheadRow);
+        _hifzAyaLookaheadLabel = FindViewById<TextView>(Resource.Id.hifzAyaLookaheadLabel);
+        _hifzAyaLookaheadSpinner = FindViewById<Spinner>(Resource.Id.hifzAyaLookaheadSpinner);
+        _hifzAyaLookaheadWordsRow = FindViewById<LinearLayout>(Resource.Id.hifzAyaLookaheadWordsRow);
+        _hifzAyaLookaheadWordsLabel = FindViewById<TextView>(Resource.Id.hifzAyaLookaheadWordsLabel);
+        _hifzAyaLookaheadWordsSpinner = FindViewById<Spinner>(Resource.Id.hifzAyaLookaheadWordsSpinner);
+
+        // Setup hifz lookahead spinners
+        SetupHifzLookaheadSpinner(_hifzWordLookaheadSpinner);
+        SetupHifzLookaheadSpinner(_hifzAyaLookaheadSpinner);
+        SetupHifzLookaheadSpinner(_hifzAyaLookaheadWordsSpinner);
+
         // Setup language spinner
         if (_languageSpinner != null)
         {
@@ -210,6 +244,43 @@ public class SettingsActivity : AppCompatActivity
         SetupTajweedRuleCheckboxes();
     }
     
+    private void SetupHifzLookaheadSpinner(Spinner? spinner)
+    {
+        if (spinner == null) return;
+
+        var optionNames = _hifzLookaheadOptions.Select(o => o.ToString()).ToList();
+        var adapter = new ArrayAdapter<string>(this, global::Android.Resource.Layout.SimpleSpinnerItem, optionNames);
+        adapter.SetDropDownViewResource(global::Android.Resource.Layout.SimpleSpinnerDropDownItem);
+        spinner.Adapter = adapter;
+    }
+
+    private void UpdateHifzLookaheadRows()
+    {
+        var wordEnabled = _hifzWordLookaheadCheckBox?.Checked ?? false;
+        var ayaEnabled = _hifzAyaLookaheadCheckBox?.Checked ?? false;
+
+        if (_hifzWordLookaheadRow != null)
+            _hifzWordLookaheadRow.Enabled = wordEnabled;
+        if (_hifzWordLookaheadSpinner != null)
+            _hifzWordLookaheadSpinner.Enabled = wordEnabled;
+
+        if (_hifzAyaLookaheadRow != null)
+            _hifzAyaLookaheadRow.Enabled = ayaEnabled;
+        if (_hifzAyaLookaheadSpinner != null)
+            _hifzAyaLookaheadSpinner.Enabled = ayaEnabled;
+        if (_hifzAyaLookaheadWordsRow != null)
+            _hifzAyaLookaheadWordsRow.Enabled = ayaEnabled;
+        if (_hifzAyaLookaheadWordsSpinner != null)
+            _hifzAyaLookaheadWordsSpinner.Enabled = ayaEnabled;
+    }
+
+    private void SetHifzSpinnerValue(Spinner? spinner, int value)
+    {
+        if (spinner == null) return;
+        var index = _hifzLookaheadOptions.IndexOf(value);
+        spinner.SetSelection(index >= 0 ? index : _hifzLookaheadOptions.IndexOf(3));
+    }
+
     private void SetupQuranTextSpinner()
     {
         if (_quranTextSpinner == null || _localizationService == null) return;
@@ -564,6 +635,42 @@ public class SettingsActivity : AppCompatActivity
             }
         }
         
+        // Load hifz lookahead settings (default: disabled)
+        var wordLookaheadEnabled = prefs?.GetBoolean("HifzWordLookaheadEnabled", false) ?? false;
+        var wordLookaheadWords = prefs?.GetInt("HifzWordLookaheadWords", 3) ?? 3;
+        var ayaLookaheadEnabled = prefs?.GetBoolean("HifzAyaLookaheadEnabled", false) ?? false;
+        var ayaLookaheadCount = prefs?.GetInt("HifzAyaLookaheadCount", 3) ?? 3;
+        var ayaLookaheadWords = prefs?.GetInt("HifzAyaLookaheadWords", 3) ?? 3;
+
+        if (_hifzWordLookaheadCheckBox != null)
+        {
+            _hifzWordLookaheadCheckBox.Checked = wordLookaheadEnabled;
+            if (_localizationService != null)
+                _hifzWordLookaheadCheckBox.Text = _localizationService["HifzWordLookahead"];
+        }
+        if (_hifzAyaLookaheadCheckBox != null)
+        {
+            _hifzAyaLookaheadCheckBox.Checked = ayaLookaheadEnabled;
+            if (_localizationService != null)
+                _hifzAyaLookaheadCheckBox.Text = _localizationService["HifzAyaLookahead"];
+        }
+        SetHifzSpinnerValue(_hifzWordLookaheadSpinner, wordLookaheadWords);
+        SetHifzSpinnerValue(_hifzAyaLookaheadSpinner, ayaLookaheadCount);
+        SetHifzSpinnerValue(_hifzAyaLookaheadWordsSpinner, ayaLookaheadWords);
+        UpdateHifzLookaheadRows();
+
+        if (_localizationService != null)
+        {
+            if (_hifzSettingsTitle != null)
+                _hifzSettingsTitle.Text = _localizationService["HifzSettingsTitle"];
+            if (_hifzWordLookaheadLabel != null)
+                _hifzWordLookaheadLabel.Text = _localizationService["HifzWordLookaheadCount"];
+            if (_hifzAyaLookaheadLabel != null)
+                _hifzAyaLookaheadLabel.Text = _localizationService["HifzAyaLookaheadCount"];
+            if (_hifzAyaLookaheadWordsLabel != null)
+                _hifzAyaLookaheadWordsLabel.Text = _localizationService["HifzAyaLookaheadWords"];
+        }
+
         // Update reciter container visibility based on remote audio setting
         UpdateReciterVisibility(useRemoteAudio);
 
@@ -658,6 +765,24 @@ public class SettingsActivity : AppCompatActivity
             _fontSizeSpinner.ItemSelected += (s, e) => { if (_initialLoadComplete) _hasUnsavedChanges = true; };
         if (_quranTextSpinner != null)
             _quranTextSpinner.ItemSelected += (s, e) => { if (_initialLoadComplete) _hasUnsavedChanges = true; };
+        if (_hifzWordLookaheadCheckBox != null)
+            _hifzWordLookaheadCheckBox.CheckedChange += (s, e) =>
+            {
+                if (_initialLoadComplete) _hasUnsavedChanges = true;
+                UpdateHifzLookaheadRows();
+            };
+        if (_hifzAyaLookaheadCheckBox != null)
+            _hifzAyaLookaheadCheckBox.CheckedChange += (s, e) =>
+            {
+                if (_initialLoadComplete) _hasUnsavedChanges = true;
+                UpdateHifzLookaheadRows();
+            };
+        if (_hifzWordLookaheadSpinner != null)
+            _hifzWordLookaheadSpinner.ItemSelected += (s, e) => { if (_initialLoadComplete) _hasUnsavedChanges = true; };
+        if (_hifzAyaLookaheadSpinner != null)
+            _hifzAyaLookaheadSpinner.ItemSelected += (s, e) => { if (_initialLoadComplete) _hasUnsavedChanges = true; };
+        if (_hifzAyaLookaheadWordsSpinner != null)
+            _hifzAyaLookaheadWordsSpinner.ItemSelected += (s, e) => { if (_initialLoadComplete) _hasUnsavedChanges = true; };
 
         if (_saveButton != null)
         {
@@ -736,6 +861,20 @@ public class SettingsActivity : AppCompatActivity
             _fontSizeLabel.Text = _localizationService["FontSizeLabel"];
         if (_quranTextLabel != null)
             _quranTextLabel.Text = _localizationService["QuranTextLabel"];
+
+        // Update hifz settings labels
+        if (_hifzSettingsTitle != null)
+            _hifzSettingsTitle.Text = _localizationService["HifzSettingsTitle"];
+        if (_hifzWordLookaheadCheckBox != null)
+            _hifzWordLookaheadCheckBox.Text = _localizationService["HifzWordLookahead"];
+        if (_hifzWordLookaheadLabel != null)
+            _hifzWordLookaheadLabel.Text = _localizationService["HifzWordLookaheadCount"];
+        if (_hifzAyaLookaheadCheckBox != null)
+            _hifzAyaLookaheadCheckBox.Text = _localizationService["HifzAyaLookahead"];
+        if (_hifzAyaLookaheadLabel != null)
+            _hifzAyaLookaheadLabel.Text = _localizationService["HifzAyaLookaheadCount"];
+        if (_hifzAyaLookaheadWordsLabel != null)
+            _hifzAyaLookaheadWordsLabel.Text = _localizationService["HifzAyaLookaheadWords"];
         
         // Update Quran text spinner with localized names
         SetupQuranTextSpinner();
@@ -904,6 +1043,13 @@ public class SettingsActivity : AppCompatActivity
                 {
                     editor.PutString("QuranTextFile", _quranTextOptions[selectedQuranTextIndex].FileName);
                 }
+
+                // Save hifz lookahead settings
+                editor.PutBoolean("HifzWordLookaheadEnabled", _hifzWordLookaheadCheckBox?.Checked ?? false);
+                editor.PutBoolean("HifzAyaLookaheadEnabled", _hifzAyaLookaheadCheckBox?.Checked ?? false);
+                editor.PutInt("HifzWordLookaheadWords", _hifzLookaheadOptions[Math.Clamp(_hifzWordLookaheadSpinner?.SelectedItemPosition ?? 2, 0, _hifzLookaheadOptions.Count - 1)]);
+                editor.PutInt("HifzAyaLookaheadCount", _hifzLookaheadOptions[Math.Clamp(_hifzAyaLookaheadSpinner?.SelectedItemPosition ?? 2, 0, _hifzLookaheadOptions.Count - 1)]);
+                editor.PutInt("HifzAyaLookaheadWords", _hifzLookaheadOptions[Math.Clamp(_hifzAyaLookaheadWordsSpinner?.SelectedItemPosition ?? 2, 0, _hifzLookaheadOptions.Count - 1)]);
 
                 editor.Apply();
             }

@@ -199,5 +199,12 @@
   "ShareAppInfo": "📤 Compartir App",
   "ShareDonationInfo": "📤 Compartir Info de Donación",
   "ShareAppInfoChooser": "Compartir app vía",
-  "ShareDonationChooser": "Compartir info de donación vía"
+  "ShareDonationChooser": "Compartir info de donación vía",
+
+  "HifzSettingsTitle": "Configuración de Hifz",
+  "HifzWordLookahead": "Permitir omitir palabras dentro de una aleya",
+  "HifzWordLookaheadCount": "Máx. palabras omitidas",
+  "HifzAyaLookahead": "Permitir saltar a aleyas posteriores",
+  "HifzAyaLookaheadCount": "Máx. aleyas adelante",
+  "HifzAyaLookaheadWords": "Palabras comprobadas por aleya"
 }

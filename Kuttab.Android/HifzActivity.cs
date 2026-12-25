@@ -81,6 +81,13 @@ public class HifzActivity : AppCompatActivity
     private List<PageAyaData> _pageAyas = new();
     private bool _isActive = false;
     private string _lastProcessedText = "";
+
+    // Lookahead settings (from QuranSearchSettings SharedPreferences)
+    private bool _wordLookaheadEnabled = false;
+    private int _wordLookaheadWords = 3;
+    private bool _ayaLookaheadEnabled = false;
+    private int _ayaLookaheadCount = 3;
+    private int _ayaLookaheadWords = 3;
     private Handler? _idleTimeoutHandler;
     private Java.Lang.Runnable? _idleTimeoutRunnable;
     private const int IDLE_TIMEOUT_MS = 60000;
@@ -131,6 +138,17 @@ public class HifzActivity : AppCompatActivity
             _speechService.FinalResultReceived += OnSpeechFinalResult;
             _speechService.ErrorOccurred += OnSpeechError;
             _speechService.SpeechEngineNotAvailable += OnSpeechEngineNotAvailable;
+
+            // Load hifz lookahead settings
+            var prefs = GetSharedPreferences("QuranSearchSettings", FileCreationMode.Private);
+            if (prefs != null)
+            {
+                _wordLookaheadEnabled = prefs.GetBoolean("HifzWordLookaheadEnabled", false);
+                _wordLookaheadWords = prefs.GetInt("HifzWordLookaheadWords", 3);
+                _ayaLookaheadEnabled = prefs.GetBoolean("HifzAyaLookaheadEnabled", false);
+                _ayaLookaheadCount = prefs.GetInt("HifzAyaLookaheadCount", 3);
+                _ayaLookaheadWords = prefs.GetInt("HifzAyaLookaheadWords", 3);
+            }
         }
         catch (Exception ex)
         {
@@ -531,9 +549,11 @@ public class HifzActivity : AppCompatActivity
                     continue;
                 }
 
-                // Strategy 2: Lookahead within current aya (skip 1-3 words)
+                // Strategy 2: Lookahead within current aya (skip words, if enabled)
                 bool foundInAya = false;
-                int maxLook = Math.Min(3, currentAya.Words.Count - _currentWordIdx - 1);
+                int maxLook = _wordLookaheadEnabled
+                    ? Math.Min(_wordLookaheadWords, currentAya.Words.Count - _currentWordIdx - 1)
+                    : 0;
                 for (int ahead = 1; ahead <= maxLook; ahead++)
                 {
                     int checkIdx = _currentWordIdx + ahead;
@@ -553,15 +573,15 @@ public class HifzActivity : AppCompatActivity
                 }
                 if (foundInAya) continue;
 
-                // Strategy 3: Match against next in-range ayahs (detect skipped aya)
+                // Strategy 3: Match against next in-range ayahs (detect skipped aya, if enabled)
                 bool foundLater = false;
-                for (int ayaAhead = 1; ayaAhead <= 3; ayaAhead++)
+                for (int ayaAhead = 1; _ayaLookaheadEnabled && ayaAhead <= _ayaLookaheadCount; ayaAhead++)
                 {
                     int nextIdx = FindNextInRangeAyaIdx(_currentAyaIdx + ayaAhead);
                     if (nextIdx < 0) break;
 
                     var nextAya = _pageAyas[nextIdx];
-                    for (int w = 0; w < Math.Min(3, nextAya.Words.Count); w++)
+                    for (int w = 0; w < Math.Min(_ayaLookaheadWords, nextAya.Words.Count); w++)
                     {
                         if (QuranWordMatcher.IsWordMatch(recWord, nextAya.Words[w], 2))
                         {
