@@ -91,7 +91,6 @@ public class MainWindowViewModel : ViewModelBase
         OpenSettingsCommand = new AsyncCommand(OpenSettings);
         OpenRecitationCommand = new SimpleCommand(OpenRecitation);
         OpenInfoCommand = new SimpleCommand(OpenInfo);
-        OpenDonateCommand = new SimpleCommand(OpenDonate);
         OpenTajweedRuleCommand = new SimpleCommand(OpenTajweedRule);
         
         _ = LoadDataAsync();
@@ -323,7 +322,6 @@ public class MainWindowViewModel : ViewModelBase
     public ICommand OpenSettingsCommand { get; }
     public ICommand OpenRecitationCommand { get; }
     public ICommand OpenInfoCommand { get; }
-    public ICommand OpenDonateCommand { get; }
     public ICommand OpenTajweedRuleCommand { get; }
 
     private async Task LoadDataAsync()
@@ -1038,21 +1036,6 @@ public class MainWindowViewModel : ViewModelBase
         };
 
         await infoWindow.ShowDialog(
-            Avalonia.Application.Current?.ApplicationLifetime is Avalonia.Controls.ApplicationLifetimes.IClassicDesktopStyleApplicationLifetime desktop
-                ? desktop.MainWindow
-                : null);
-    }
-
-    private async void OpenDonate()
-    {
-        var donateViewModel = new DonateViewModel(_localizationService);
-
-        var donateWindow = new Views.DonateWindow
-        {
-            DataContext = donateViewModel
-        };
-
-        await donateWindow.ShowDialog(
             Avalonia.Application.Current?.ApplicationLifetime is Avalonia.Controls.ApplicationLifetimes.IClassicDesktopStyleApplicationLifetime desktop
                 ? desktop.MainWindow
                 : null);
