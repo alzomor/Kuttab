@@ -70,7 +70,8 @@ public class QuranWordMatcher
                 sb.Append(ch);
         }
 
-        return sb.ToString().Trim();
+        // Uthmani writes آ as hamza + alef (ءَالَ), standard spelling as one letter
+        return sb.Replace("\u0621\u0627", "\u0627").ToString().Trim();
     }
 
     /// <summary>
@@ -144,20 +145,33 @@ public class QuranWordMatcher
         if (string.IsNullOrEmpty(normRecognized) || string.IsNullOrEmpty(normExpected))
             return false;
 
-        // Exact match after normalization
-        if (normRecognized == normExpected)
+        if (IsNormalizedMatch(normRecognized, normExpected, maxDistance))
             return true;
 
-        // Fuzzy match using Levenshtein distance
-        var distance = LevenshteinDistance(normRecognized, normExpected);
+        // Standard spelling often writes the Uthmani dagger alef in full:
+        // ضَلَـٰلٍ → ضلال, ٱلصَّلَوٰةَ → الصلاة, مَوْلَىٰنَا → مولانا
+        if (!expected.Contains('\u0670'))
+            return false;
+        var fullAlef = Normalize(expected
+            .Replace("\u0648\u0670", "\u0627")
+            .Replace("\u0649\u0670", "\u0627")
+            .Replace('\u0670', '\u0627'));
+        return IsNormalizedMatch(normRecognized, fullAlef, maxDistance);
+    }
 
-        // Scale threshold by word length to avoid false matches
-        // Short words (<=2 chars): max 1 edit
+    private static bool IsNormalizedMatch(string recognized, string expected, int maxDistance)
+    {
+        if (recognized == expected)
+            return true;
+
+        // Short words (<=3 chars on either side): exact match only.
+        // 1-edit fuzzy on particles causes constant false hits (ان/من/عن/إذ, لا/إلا, هو/وهو).
+        if (expected.Length <= 3 || recognized.Length <= 3)
+            return false;
+
         // Medium words (<=5 chars): max 1 edit (prevents الرحيم matching الرحمن)
         // Longer words: use full maxDistance
-        var effectiveMax = normExpected.Length <= 5 ? 1 : maxDistance;
-
-        return distance <= effectiveMax;
+        return LevenshteinDistance(recognized, expected) <= (expected.Length <= 5 ? 1 : maxDistance);
     }
 
     /// <summary>

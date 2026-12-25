@@ -636,7 +636,7 @@ public class SettingsActivity : AppCompatActivity
         }
         
         // Load hifz lookahead settings (default: disabled)
-        var wordLookaheadEnabled = prefs?.GetBoolean("HifzWordLookaheadEnabled", false) ?? false;
+        var wordLookaheadEnabled = prefs?.GetBoolean("HifzWordLookaheadEnabled", true) ?? true;
         var wordLookaheadWords = prefs?.GetInt("HifzWordLookaheadWords", 3) ?? 3;
         var ayaLookaheadEnabled = prefs?.GetBoolean("HifzAyaLookaheadEnabled", false) ?? false;
         var ayaLookaheadCount = prefs?.GetInt("HifzAyaLookaheadCount", 3) ?? 3;
@@ -1045,7 +1045,7 @@ public class SettingsActivity : AppCompatActivity
                 }
 
                 // Save hifz lookahead settings
-                editor.PutBoolean("HifzWordLookaheadEnabled", _hifzWordLookaheadCheckBox?.Checked ?? false);
+                editor.PutBoolean("HifzWordLookaheadEnabled", _hifzWordLookaheadCheckBox?.Checked ?? true);
                 editor.PutBoolean("HifzAyaLookaheadEnabled", _hifzAyaLookaheadCheckBox?.Checked ?? false);
                 editor.PutInt("HifzWordLookaheadWords", _hifzLookaheadOptions[Math.Clamp(_hifzWordLookaheadSpinner?.SelectedItemPosition ?? 2, 0, _hifzLookaheadOptions.Count - 1)]);
                 editor.PutInt("HifzAyaLookaheadCount", _hifzLookaheadOptions[Math.Clamp(_hifzAyaLookaheadSpinner?.SelectedItemPosition ?? 2, 0, _hifzLookaheadOptions.Count - 1)]);

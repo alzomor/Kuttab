@@ -4,6 +4,7 @@ using Android.OS;
 using Android.Speech;
 using System;
 using System.Collections.Generic;
+using System.Linq;
 
 namespace Kuttab.Android.Services;
 
@@ -16,6 +17,14 @@ public class SpeechRecognitionService : Java.Lang.Object, IRecognitionListener, 
     private SpeechRecognizer? _speechRecognizer;
     private bool _isListening;
     private bool _shouldRestart;
+    private bool _recreateRecognizer;
+    // Android 13+: one continuous session that reports segments, so pauses don't
+    // stop the microphone. Turned off if the recognizer rejects it.
+    private bool _useSegmentedSession = OperatingSystem.IsAndroidVersionAtLeast(33);
+    private bool _heardInSession;
+    private bool _segmentEnded;
+    private string _lastPartialText = "";
+    private const int RESTART_DELAY_MS = 50;
     private string _languageCode = "ar";
     private int _consecutiveErrors = 0;
     private const int MAX_CONSECUTIVE_ERRORS = 15;
@@ -53,21 +62,37 @@ public class SpeechRecognitionService : Java.Lang.Object, IRecognitionListener, 
             // Mute the music/notification stream to suppress beep sounds
             MuteBeepSound(true);
 
-            _speechRecognizer?.Destroy();
-            _speechRecognizer = SpeechRecognizer.CreateSpeechRecognizer(_context);
-            _speechRecognizer.SetRecognitionListener(this);
+            // Reuse the recognizer between segments: destroying it on every restart
+            // drops the service connection and loses the audio spoken meanwhile.
+            if (_speechRecognizer == null || _recreateRecognizer)
+            {
+                global::Android.Util.Log.Debug("Hifz", "RAW create recognizer");
+                _speechRecognizer?.Destroy();
+                _speechRecognizer = SpeechRecognizer.CreateSpeechRecognizer(_context);
+                _speechRecognizer!.SetRecognitionListener(this);
+                _recreateRecognizer = false;
+            }
 
             var intent = new Intent(RecognizerIntent.ActionRecognizeSpeech);
             intent.PutExtra(RecognizerIntent.ExtraLanguageModel, RecognizerIntent.LanguageModelFreeForm);
             intent.PutExtra(RecognizerIntent.ExtraLanguage, _languageCode);
             intent.PutExtra(RecognizerIntent.ExtraLanguagePreference, _languageCode);
             intent.PutExtra(RecognizerIntent.ExtraPartialResults, true);
+            // Android 13+: otherwise Quran words such as الزبر come back censored
+            intent.PutExtra("android.speech.extra.MASK_OFFENSIVE_WORDS", false);
             intent.PutExtra(RecognizerIntent.ExtraMaxResults, 3);
             // Longer silence timeouts for Quran recitation (must be int, not long)
             intent.PutExtra(RecognizerIntent.ExtraSpeechInputCompleteSilenceLengthMillis, 3000);
             intent.PutExtra(RecognizerIntent.ExtraSpeechInputPossiblyCompleteSilenceLengthMillis, 2000);
             intent.PutExtra(RecognizerIntent.ExtraSpeechInputMinimumLengthMillis, 1000);
 
+            if (_useSegmentedSession)
+                intent.PutExtra("android.speech.extra.SEGMENTED_SESSION", RecognizerIntent.ExtraSpeechInputCompleteSilenceLengthMillis);
+            global::Android.Util.Log.Debug("Hifz", $"RAW start segmented={_useSegmentedSession}");
+
+            _heardInSession = false;
+            _segmentEnded = false;
+            _lastPartialText = "";
             _shouldRestart = true;
             _consecutiveErrors = 0;
             _speechRecognizer.StartListening(intent);
@@ -144,7 +169,7 @@ public class SpeechRecognitionService : Java.Lang.Object, IRecognitionListener, 
                 {
                     StartListening();
                 }
-            }, 300);
+            }, RESTART_DELAY_MS);
         }
         catch (Exception ex)
         {
@@ -153,11 +178,11 @@ public class SpeechRecognitionService : Java.Lang.Object, IRecognitionListener, 
     }
 
     // IRecognitionListener implementation
-    public void OnReadyForSpeech(Bundle? @params) { }
-    public void OnBeginningOfSpeech() { }
+    public void OnReadyForSpeech(Bundle? @params) => global::Android.Util.Log.Debug("Hifz", "RAW ready");
+    public void OnBeginningOfSpeech() => global::Android.Util.Log.Debug("Hifz", "RAW speech-begin");
     public void OnRmsChanged(float rmsdB) { }
     public void OnBufferReceived(byte[]? buffer) { }
-    public void OnEndOfSpeech() { }
+    public void OnEndOfSpeech() => global::Android.Util.Log.Debug("Hifz", "RAW speech-end");
 
     public void OnResults(Bundle? results)
     {
@@ -165,6 +190,7 @@ public class SpeechRecognitionService : Java.Lang.Object, IRecognitionListener, 
 
         _consecutiveErrors = 0; // success resets the counter
         var matches = results.GetStringArrayList(SpeechRecognizer.ResultsRecognition);
+        global::Android.Util.Log.Debug("Hifz", $"RAW results count={matches?.Count ?? -1} first='{(matches?.Count > 0 ? matches[0] : "")}'");
         if (matches != null && matches.Count > 0)
         {
             var bestResult = matches[0];
@@ -175,6 +201,21 @@ public class SpeechRecognitionService : Java.Lang.Object, IRecognitionListener, 
         }
 
         // Auto-restart for continuous listening
+        RestartListening();
+    }
+
+    public void OnSegmentResults(Bundle segmentResults)
+    {
+        var text = segmentResults.GetStringArrayList(SpeechRecognizer.ResultsRecognition)?.FirstOrDefault();
+        global::Android.Util.Log.Debug("Hifz", $"RAW segment '{text}'");
+        if (!string.IsNullOrWhiteSpace(text))
+            PartialResultReceived?.Invoke(this, text);
+        _segmentEnded = true;
+    }
+
+    public void OnEndOfSegmentedSession()
+    {
+        global::Android.Util.Log.Debug("Hifz", "RAW segmented-session-end");
         RestartListening();
     }
 
@@ -189,6 +230,15 @@ public class SpeechRecognitionService : Java.Lang.Object, IRecognitionListener, 
             var bestResult = matches[0];
             if (!string.IsNullOrWhiteSpace(bestResult))
             {
+                _heardInSession = true;
+                // A new segment starts a fresh text unless the recognizer keeps accumulating
+                if (_segmentEnded && !bestResult.StartsWith(_lastPartialText, StringComparison.Ordinal))
+                {
+                    global::Android.Util.Log.Debug("Hifz", "RAW new segment text");
+                    ListeningStarted?.Invoke(this, EventArgs.Empty);
+                }
+                _segmentEnded = false;
+                _lastPartialText = bestResult;
                 PartialResultReceived?.Invoke(this, bestResult);
             }
         }
@@ -196,8 +246,20 @@ public class SpeechRecognitionService : Java.Lang.Object, IRecognitionListener, 
 
     public void OnError(SpeechRecognizerError error)
     {
+        global::Android.Util.Log.Debug("Hifz", $"RAW error {error}");
+        if (!_shouldRestart) return; // late error from a session we already stopped
         _isListening = false;
         _consecutiveErrors++;
+        if (_useSegmentedSession && !_heardInSession &&
+            error is not (SpeechRecognizerError.NoMatch or SpeechRecognizerError.SpeechTimeout))
+        {
+            global::Android.Util.Log.Debug("Hifz", "RAW segmented session rejected, using normal mode");
+            _useSegmentedSession = false;
+            _recreateRecognizer = true;
+            RestartListening();
+            return;
+        }
+        _recreateRecognizer = error is not (SpeechRecognizerError.NoMatch or SpeechRecognizerError.SpeechTimeout);
 
         // If we keep failing, stop entirely
         if (_consecutiveErrors >= MAX_CONSECUTIVE_ERRORS)

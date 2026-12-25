@@ -81,9 +81,19 @@ public class HifzActivity : AppCompatActivity
     private List<PageAyaData> _pageAyas = new();
     private bool _isActive = false;
     private string _lastProcessedText = "";
+    private List<string> _lastRecognizedWords = new();
+
+    // Pending deferred skip: a lookahead match that wasn't anchored yet.
+    // Resolved on the next recognized text (commit when anchored/segment ended, drop otherwise).
+    private enum PendingSkipKind { None, InAya, CrossAya, AyaJump }
+    private PendingSkipKind _pendingKind = PendingSkipKind.None;
+    private int _pendingTargetAyaIdx;
+    private int _pendingMatchWordIdx;
+    private bool _segmentRestarted;
+    private string? _unmatchedWord; // previous recognized word if it matched nothing
 
     // Lookahead settings (from QuranSearchSettings SharedPreferences)
-    private bool _wordLookaheadEnabled = false;
+    private bool _wordLookaheadEnabled = true;
     private int _wordLookaheadWords = 3;
     private bool _ayaLookaheadEnabled = false;
     private int _ayaLookaheadCount = 3;
@@ -137,13 +147,14 @@ public class HifzActivity : AppCompatActivity
             _speechService.PartialResultReceived += OnSpeechPartialResult;
             _speechService.FinalResultReceived += OnSpeechFinalResult;
             _speechService.ErrorOccurred += OnSpeechError;
+            _speechService.ListeningStarted += OnSpeechSegmentStarted;
             _speechService.SpeechEngineNotAvailable += OnSpeechEngineNotAvailable;
 
             // Load hifz lookahead settings
             var prefs = GetSharedPreferences("QuranSearchSettings", FileCreationMode.Private);
             if (prefs != null)
             {
-                _wordLookaheadEnabled = prefs.GetBoolean("HifzWordLookaheadEnabled", false);
+                _wordLookaheadEnabled = prefs.GetBoolean("HifzWordLookaheadEnabled", true);
                 _wordLookaheadWords = prefs.GetInt("HifzWordLookaheadWords", 3);
                 _ayaLookaheadEnabled = prefs.GetBoolean("HifzAyaLookaheadEnabled", false);
                 _ayaLookaheadCount = prefs.GetInt("HifzAyaLookaheadCount", 3);
@@ -406,6 +417,8 @@ public class HifzActivity : AppCompatActivity
     {
         StopHifzSession();
         _lastProcessedText = "";
+        _lastRecognizedWords.Clear();
+        _pendingKind = PendingSkipKind.None;
         LoadPageAyas(_currentPage);
         DisplayPage();
         UpdateProgress();
@@ -427,6 +440,8 @@ public class HifzActivity : AppCompatActivity
     {
         _isActive = true;
         _lastProcessedText = "";
+        _lastRecognizedWords.Clear();
+        _pendingKind = PendingSkipKind.None;
 
         foreach (var aya in _pageAyas)
             if (aya.InRange)
@@ -465,14 +480,23 @@ public class HifzActivity : AppCompatActivity
 
     // ── Speech Callbacks ─────────────────────────────────────
 
+    // Each segment starts a fresh cumulative text, even if it repeats the same words
+    private void OnSpeechSegmentStarted(object? sender, EventArgs e)
+    {
+        _lastProcessedText = "";
+        _lastRecognizedWords = new();
+        _unmatchedWord = null;
+        _segmentRestarted = true;
+    }
+
     private void OnSpeechPartialResult(object? sender, string text)
     {
-        RunOnUiThread(() => { if (!_isActive) return; if (_recognizedTextView != null) _recognizedTextView.Text = text; ResetIdleTimeout(); ProcessRecognizedText(text); });
+        RunOnUiThread(() => { if (!_isActive) return; if (_recognizedTextView != null) _recognizedTextView.Text = text; ResetIdleTimeout(); global::Android.Util.Log.Debug("Hifz", $"ASR-PARTIAL: '{text}'"); ProcessRecognizedText(text, isFinal: false); });
     }
 
     private void OnSpeechFinalResult(object? sender, string text)
     {
-        RunOnUiThread(() => { if (!_isActive) return; if (_recognizedTextView != null) _recognizedTextView.Text = text; ResetIdleTimeout(); ProcessRecognizedText(text); _lastProcessedText = ""; });
+        RunOnUiThread(() => { if (!_isActive) return; if (_recognizedTextView != null) _recognizedTextView.Text = text; ResetIdleTimeout(); global::Android.Util.Log.Debug("Hifz", $"ASR-FINAL: '{text}'"); ProcessRecognizedText(text, isFinal: true); _lastProcessedText = ""; _lastRecognizedWords.Clear(); _pendingKind = PendingSkipKind.None; });
     }
 
     private void OnSpeechError(object? sender, string error)
@@ -506,7 +530,7 @@ public class HifzActivity : AppCompatActivity
 
     // ── Word Matching with Skip Support ─────────────────────
 
-    private void ProcessRecognizedText(string recognizedText)
+    private void ProcessRecognizedText(string recognizedText, bool isFinal)
     {
         if (string.IsNullOrWhiteSpace(recognizedText) || _pageAyas.Count == 0) return;
         if (recognizedText == _lastProcessedText) return;
@@ -525,11 +549,42 @@ public class HifzActivity : AppCompatActivity
             var recognizedWords = QuranWordMatcher.TokenizeWords(recognizedText);
             if (recognizedWords.Count == 0) return;
 
+            // Partial results are cumulative — skip the prefix already consumed
+            // so old words are never re-compared against upcoming expected words.
+            int startIdx = 0;
+            while (startIdx < recognizedWords.Count && startIdx < _lastRecognizedWords.Count &&
+                   recognizedWords[startIdx] == _lastRecognizedWords[startIdx])
+                startIdx++;
+            bool newSegment = _segmentRestarted;
+            _segmentRestarted = false;
+            bool unchanged = startIdx == recognizedWords.Count && startIdx == _lastRecognizedWords.Count;
+            _lastRecognizedWords = recognizedWords;
             bool anyProgress = false;
 
-            foreach (var recWord in recognizedWords)
+            // Resolve a deferred skip from the previous call
+            // (a repeated identical partial carries no evidence, so keep waiting)
+            if (_pendingKind != PendingSkipKind.None && (!unchanged || isFinal) && _currentAyaIdx >= 0 && _currentAyaIdx < _pageAyas.Count)
             {
-                if (_currentAyaIdx >= _pageAyas.Count) break;
+                bool anchored = IsAnchored(_pendingTargetAyaIdx, _pendingMatchWordIdx, recognizedWords, startIdx);
+                if (anchored || ((isFinal || newSegment) && _pendingKind != PendingSkipKind.CrossAya))
+                {
+                    global::Android.Util.Log.Debug("Hifz", $"PENDING-SKIP resolved: kind={_pendingKind} target=[{_pendingTargetAyaIdx}:{_pendingMatchWordIdx}] anchored={anchored} final={isFinal} newSeg={newSegment}");
+                    CommitPendingSkip();
+                    _unmatchedWord = null;
+                    anyProgress = true;
+                }
+                else
+                {
+                    global::Android.Util.Log.Debug("Hifz", $"PENDING-SKIP dropped: kind={_pendingKind} target=[{_pendingTargetAyaIdx}:{_pendingMatchWordIdx}]");
+                }
+                _pendingKind = PendingSkipKind.None;
+            }
+
+            bool stopProcessing = false;
+            for (int i = startIdx; i < recognizedWords.Count && !stopProcessing; i++)
+            {
+                var recWord = recognizedWords[i];
+                if (!_isActive || _currentAyaIdx >= _pageAyas.Count) break;
                 currentAya = _pageAyas[_currentAyaIdx];
 
                 if (_currentWordIdx >= currentAya.Words.Count)
@@ -538,10 +593,29 @@ public class HifzActivity : AppCompatActivity
                     currentAya = _pageAyas[_currentAyaIdx];
                 }
 
+                // Skip non-speakable tokens (stop marks ۖ ۗ ۚ etc.) — they normalize to empty
+                while (_currentWordIdx < currentAya.Words.Count &&
+                       string.IsNullOrEmpty(QuranWordMatcher.Normalize(currentAya.Words[_currentWordIdx])))
+                {
+                    currentAya.WordStates[_currentWordIdx] = WordState.Revealed;
+                    _currentWordIdx++;
+                    anyProgress = true;
+                }
+                if (_currentWordIdx >= currentAya.Words.Count)
+                {
+                    if (!AdvanceToNextInRangeAya()) break;
+                    currentAya = _pageAyas[_currentAyaIdx];
+                }
+
+                var expected = _currentWordIdx < currentAya.Words.Count ? currentAya.Words[_currentWordIdx] : "?";
+                global::Android.Util.Log.Debug("Hifz", $"CMP '{recWord}' vs expected[{_currentAyaIdx}:{_currentWordIdx}]='{expected}'");
+
                 // Strategy 1: Match current expected word
                 if (_currentWordIdx < currentAya.Words.Count &&
                     QuranWordMatcher.IsWordMatch(recWord, currentAya.Words[_currentWordIdx], 2))
                 {
+                    global::Android.Util.Log.Debug("Hifz", $"  -> DIRECT MATCH '{expected}'");
+                    _unmatchedWord = null;
                     currentAya.WordStates[_currentWordIdx] = WordState.Revealed;
                     _currentWordIdx++;
                     anyProgress = true;
@@ -549,33 +623,65 @@ public class HifzActivity : AppCompatActivity
                     continue;
                 }
 
-                // Strategy 2: Lookahead within current aya (skip words, if enabled)
-                bool foundInAya = false;
-                int maxLook = _wordLookaheadEnabled
-                    ? Math.Min(_wordLookaheadWords, currentAya.Words.Count - _currentWordIdx - 1)
-                    : 0;
-                for (int ahead = 1; ahead <= maxLook; ahead++)
+                // The recognizer sometimes splits one word in two ("كل لها" for "كُلِّهَا")
+                if (_unmatchedWord != null && QuranWordMatcher.IsWordMatch(_unmatchedWord + recWord, expected, 1))
                 {
-                    int checkIdx = _currentWordIdx + ahead;
-                    if (checkIdx < currentAya.Words.Count &&
-                        QuranWordMatcher.IsWordMatch(recWord, currentAya.Words[checkIdx], 2))
+                    global::Android.Util.Log.Debug("Hifz", $"  -> JOINED MATCH '{_unmatchedWord}'+'{recWord}' = '{expected}'");
+                    currentAya.WordStates[_currentWordIdx] = WordState.Revealed;
+                    _currentWordIdx++;
+                    _unmatchedWord = null;
+                    anyProgress = true;
+                    if (_currentWordIdx >= currentAya.Words.Count) OnAyaComplete();
+                    continue;
+                }
+                _unmatchedWord = recWord;
+
+                // Strategy 2: Look past up to N words, continuing into the next aya.
+                // Prefer a match confirmed by the NEXT recognized word (anchor).
+                // Moving to another aya always requires that confirmation.
+                bool isLastWord = i + 1 >= recognizedWords.Count;
+                bool skipped = false;
+                (int Aya, int Word)? deferred = null;
+                foreach (var (ayaIdx, wordIdx) in GetSkipCandidates())
+                {
+                    if (!QuranWordMatcher.IsWordMatch(recWord, _pageAyas[ayaIdx].Words[wordIdx], 2)) continue;
+                    bool crossAya = ayaIdx != _currentAyaIdx;
+                    if (crossAya && GetNextExpectedWord(ayaIdx, wordIdx) == null) continue;
+                    if (IsAnchored(ayaIdx, wordIdx, recognizedWords, i + 1))
                     {
-                        for (int skip = _currentWordIdx; skip < checkIdx; skip++)
-                            currentAya.WordStates[skip] = WordState.Skipped;
-                        VibrateWrongWord();
-                        currentAya.WordStates[checkIdx] = WordState.Revealed;
-                        _currentWordIdx = checkIdx + 1;
-                        anyProgress = true;
-                        foundInAya = true;
-                        if (_currentWordIdx >= currentAya.Words.Count) OnAyaComplete();
+                        if (crossAya) CommitAyaJump(ayaIdx, wordIdx, recWord, wordSkip: true);
+                        else CommitInAyaSkip(currentAya, wordIdx, recWord);
+                        _unmatchedWord = null;
+                        anyProgress = skipped = true;
                         break;
                     }
+                    deferred ??= (ayaIdx, wordIdx);
                 }
-                if (foundInAya) continue;
+                if (skipped) continue;
+                if (deferred is var (deferredAya, deferredWord) && isLastWord)
+                {
+                    bool crossAya = deferredAya != _currentAyaIdx;
+                    if (!isFinal)
+                    {
+                        global::Android.Util.Log.Debug("Hifz", $"  -> SKIP-DEFERRED '{recWord}' vs [{deferredAya}:{deferredWord}]='{_pageAyas[deferredAya].Words[deferredWord]}' (unconfirmed)");
+                        _pendingKind = crossAya ? PendingSkipKind.CrossAya : PendingSkipKind.InAya;
+                        _pendingTargetAyaIdx = deferredAya;
+                        _pendingMatchWordIdx = deferredWord;
+                        break;
+                    }
+                    if (!crossAya)
+                    {
+                        CommitInAyaSkip(currentAya, deferredWord, recWord);
+                        _unmatchedWord = null;
+                        anyProgress = true;
+                        continue;
+                    }
+                }
 
                 // Strategy 3: Match against next in-range ayahs (detect skipped aya, if enabled)
                 bool foundLater = false;
-                for (int ayaAhead = 1; _ayaLookaheadEnabled && ayaAhead <= _ayaLookaheadCount; ayaAhead++)
+                int deferredAyaIdx = -1, deferredWordIdx = -1;
+                for (int ayaAhead = 1; _ayaLookaheadEnabled && ayaAhead <= _ayaLookaheadCount && !foundLater; ayaAhead++)
                 {
                     int nextIdx = FindNextInRangeAyaIdx(_currentAyaIdx + ayaAhead);
                     if (nextIdx < 0) break;
@@ -585,23 +691,32 @@ public class HifzActivity : AppCompatActivity
                     {
                         if (QuranWordMatcher.IsWordMatch(recWord, nextAya.Words[w], 2))
                         {
-                            SkipRemainingWords(currentAya);
-                            for (int mid = _currentAyaIdx + 1; mid < nextIdx; mid++)
-                                if (_pageAyas[mid].InRange) SkipAllWords(_pageAyas[mid]);
-                            VibrateMissedAyah();
-
-                            _currentAyaIdx = nextIdx;
-                            _currentWordIdx = 0;
-                            for (int s = 0; s < w; s++) nextAya.WordStates[s] = WordState.Skipped;
-                            nextAya.WordStates[w] = WordState.Revealed;
-                            _currentWordIdx = w + 1;
-                            anyProgress = true;
-                            foundLater = true;
-                            if (_currentWordIdx >= nextAya.Words.Count) OnAyaComplete();
-                            break;
+                            if (IsAnchored(nextIdx, w, recognizedWords, i + 1))
+                            {
+                                CommitAyaJump(nextIdx, w, recWord);
+                                anyProgress = true;
+                                foundLater = true;
+                                break;
+                            }
+                            if (deferredAyaIdx < 0) { deferredAyaIdx = nextIdx; deferredWordIdx = w; }
                         }
                     }
-                    if (foundLater) break;
+                }
+                if (!foundLater && deferredAyaIdx >= 0)
+                {
+                    if (isFinal)
+                    {
+                        CommitAyaJump(deferredAyaIdx, deferredWordIdx, recWord);
+                        anyProgress = true;
+                    }
+                    else
+                    {
+                        global::Android.Util.Log.Debug("Hifz", $"  -> AYA-SKIP-DEFERRED '{recWord}' vs aya {_pageAyas[deferredAyaIdx].AyaNumber} word[{deferredWordIdx}]='{_pageAyas[deferredAyaIdx].Words[deferredWordIdx]}' (unconfirmed)");
+                        _pendingKind = PendingSkipKind.AyaJump;
+                        _pendingTargetAyaIdx = deferredAyaIdx;
+                        _pendingMatchWordIdx = deferredWordIdx;
+                        stopProcessing = true;
+                    }
                 }
             }
 
@@ -610,6 +725,100 @@ public class HifzActivity : AppCompatActivity
         catch (Exception ex)
         {
             global::Android.Util.Log.Debug("Hifz", $"ProcessRecognizedText error: {ex.Message}");
+        }
+    }
+
+    private static bool IsSpeakable(string word) => !string.IsNullOrEmpty(QuranWordMatcher.Normalize(word));
+
+    // Positions reachable by skipping 1..N speakable words from the current one,
+    // continuing into the following in-range ayas. Stop marks don't count.
+    private List<(int Aya, int Word)> GetSkipCandidates()
+    {
+        var result = new List<(int, int)>();
+        if (!_wordLookaheadEnabled) return result;
+        for (int a = _currentAyaIdx; a < _pageAyas.Count; a++)
+        {
+            if (!_pageAyas[a].InRange) continue;
+            for (int w = a == _currentAyaIdx ? _currentWordIdx + 1 : 0; w < _pageAyas[a].Words.Count; w++)
+            {
+                if (!IsSpeakable(_pageAyas[a].Words[w])) continue;
+                result.Add((a, w));
+                if (result.Count >= _wordLookaheadWords) return result;
+            }
+        }
+        return result;
+    }
+
+    private static void MarkSkipped(PageAyaData aya, int from, int to)
+    {
+        for (int i = from; i < to; i++)
+            if (aya.WordStates[i] == WordState.Hidden)
+                aya.WordStates[i] = IsSpeakable(aya.Words[i]) ? WordState.Skipped : WordState.Revealed;
+    }
+
+    // The next speakable expected word after (ayaIdx, wordIdx), crossing aya
+    // boundaries and skipping non-speakable marks. Null if none exists.
+    private string? GetNextExpectedWord(int ayaIdx, int wordIdx)
+    {
+        for (int a = ayaIdx; a < _pageAyas.Count; a++)
+        {
+            var aya = _pageAyas[a];
+            if (!aya.InRange) continue;
+            int from = a == ayaIdx ? wordIdx + 1 : 0;
+            for (int w = from; w < aya.Words.Count; w++)
+                if (IsSpeakable(aya.Words[w]))
+                    return aya.Words[w];
+        }
+        return null;
+    }
+
+    // True when the recognized word at nextRecIdx confirms the position after
+    // (ayaIdx, wordIdx), or no further expected word exists to confirm against.
+    private bool IsAnchored(int ayaIdx, int wordIdx, List<string> recognizedWords, int nextRecIdx)
+    {
+        var anchorWord = GetNextExpectedWord(ayaIdx, wordIdx);
+        if (anchorWord == null) return true;
+        if (nextRecIdx >= recognizedWords.Count) return false;
+        return QuranWordMatcher.IsWordMatch(recognizedWords[nextRecIdx], anchorWord, 2);
+    }
+
+    private void CommitInAyaSkip(PageAyaData aya, int checkIdx, string recWord)
+    {
+        global::Android.Util.Log.Debug("Hifz", $"  -> SKIP-MATCH '{recWord}' matched '{aya.Words[checkIdx]}' at +{checkIdx - _currentWordIdx}, skipping {_currentWordIdx}..{checkIdx - 1}");
+        MarkSkipped(aya, _currentWordIdx, checkIdx);
+        VibrateWrongWord();
+        aya.WordStates[checkIdx] = WordState.Revealed;
+        _currentWordIdx = checkIdx + 1;
+        if (_currentWordIdx >= aya.Words.Count) OnAyaComplete();
+    }
+
+    private void CommitAyaJump(int nextIdx, int w, string recWord, bool wordSkip = false)
+    {
+        var currentAya = _pageAyas[_currentAyaIdx];
+        var nextAya = _pageAyas[nextIdx];
+        global::Android.Util.Log.Debug("Hifz", $"  -> {(wordSkip ? "CROSS-SKIP" : "AYA-SKIP")} '{recWord}' from [{_currentAyaIdx}:{_currentWordIdx}] matched aya {nextAya.AyaNumber} word[{w}]='{nextAya.Words[w]}'");
+        SkipRemainingWords(currentAya);
+        for (int mid = _currentAyaIdx + 1; mid < nextIdx; mid++)
+            if (_pageAyas[mid].InRange) SkipAllWords(_pageAyas[mid]);
+        if (wordSkip) VibrateWrongWord(); else VibrateMissedAyah();
+
+        _currentAyaIdx = nextIdx;
+        _currentWordIdx = 0;
+        MarkSkipped(nextAya, 0, w);
+        nextAya.WordStates[w] = WordState.Revealed;
+        _currentWordIdx = w + 1;
+        if (_currentWordIdx >= nextAya.Words.Count) OnAyaComplete();
+    }
+
+    private void CommitPendingSkip()
+    {
+        if (_pendingKind == PendingSkipKind.InAya)
+        {
+            CommitInAyaSkip(_pageAyas[_pendingTargetAyaIdx], _pendingMatchWordIdx, "(pending)");
+        }
+        else if (_pendingKind is PendingSkipKind.AyaJump or PendingSkipKind.CrossAya)
+        {
+            CommitAyaJump(_pendingTargetAyaIdx, _pendingMatchWordIdx, "(pending)", wordSkip: _pendingKind == PendingSkipKind.CrossAya);
         }
     }
 
@@ -662,14 +871,12 @@ public class HifzActivity : AppCompatActivity
 
     private void SkipRemainingWords(PageAyaData aya)
     {
-        for (int i = _currentWordIdx; i < aya.WordStates.Count; i++)
-            if (aya.WordStates[i] == WordState.Hidden) aya.WordStates[i] = WordState.Skipped;
+        MarkSkipped(aya, _currentWordIdx, aya.WordStates.Count);
     }
 
     private void SkipAllWords(PageAyaData aya)
     {
-        for (int i = 0; i < aya.WordStates.Count; i++)
-            if (aya.WordStates[i] == WordState.Hidden) aya.WordStates[i] = WordState.Skipped;
+        MarkSkipped(aya, 0, aya.WordStates.Count);
     }
 
     // ── Display ──────────────────────────────────────────────
