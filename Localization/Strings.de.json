@@ -210,5 +210,12 @@
   "HifzSessionComplete": "✅ Sitzung abgeschlossen! Gut gemacht!",
   "HifzNoSpeechEngine": "Spracherkennung nicht verfügbar. Bitte installieren Sie Google Spracheingabe.",
   "HifzMicPermissionDenied": "Mikrofonberechtigung ist für den Hifz-Modus erforderlich.",
-  "HifzWrongWord": "Versuche es nochmal"
+  "HifzWrongWord": "Versuche es nochmal",
+
+  "HifzSettingsTitle": "Hifz-Einstellungen",
+  "HifzWordLookahead": "Überspringen von Wörtern innerhalb einer Aya erlauben",
+  "HifzWordLookaheadCount": "Max. übersprungene Wörter",
+  "HifzAyaLookahead": "Überspringen zu späteren Ayahs erlauben",
+  "HifzAyaLookaheadCount": "Max. Ayahs voraus",
+  "HifzAyaLookaheadWords": "Geprüfte Wörter pro Aya"
 }

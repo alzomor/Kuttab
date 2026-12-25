@@ -210,5 +210,12 @@
   "HifzSessionComplete": "✅ Session complete! Well done!",
   "HifzNoSpeechEngine": "Speech recognition not available. Please install Google Voice Typing.",
   "HifzMicPermissionDenied": "Microphone permission is required for Hifz mode.",
-  "HifzWrongWord": "Try again"
+  "HifzWrongWord": "Try again",
+
+  "HifzSettingsTitle": "Hifz Settings",
+  "HifzWordLookahead": "Allow skipping words within an aya",
+  "HifzWordLookaheadCount": "Max skipped words",
+  "HifzAyaLookahead": "Allow skipping to later ayahs",
+  "HifzAyaLookaheadCount": "Max ayahs ahead",
+  "HifzAyaLookaheadWords": "Words checked per aya"
 }

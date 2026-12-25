@@ -199,5 +199,12 @@
   "ShareAppInfo": "📤 Uygulama Paylaş",
   "ShareDonationInfo": "📤 Bağış Bilgisi Paylaş",
   "ShareAppInfoChooser": "Uygulama paylaş",
-  "ShareDonationChooser": "Bağış bilgisi paylaş"
+  "ShareDonationChooser": "Bağış bilgisi paylaş",
+
+  "HifzSettingsTitle": "Hifz Ayarları",
+  "HifzWordLookahead": "Ayet içinde kelime atlamaya izin ver",
+  "HifzWordLookaheadCount": "Atlanabilecek en fazla kelime",
+  "HifzAyaLookahead": "Sonraki ayetlere atlamaya izin ver",
+  "HifzAyaLookaheadCount": "İlerideki en fazla ayet",
+  "HifzAyaLookaheadWords": "Ayet başına kontrol edilen kelime"
 }

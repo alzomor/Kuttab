@@ -199,5 +199,12 @@
   "ShareAppInfo": "📤 アプリを共有",
   "ShareDonationInfo": "📤 寄付情報を共有",
   "ShareAppInfoChooser": "アプリを共有",
-  "ShareDonationChooser": "寄付情報を共有"
+  "ShareDonationChooser": "寄付情報を共有",
+
+  "HifzSettingsTitle": "暗記設定",
+  "HifzWordLookahead": "アーヤ内の単語スキップを許可",
+  "HifzWordLookaheadCount": "スキップ可能な最大単語数",
+  "HifzAyaLookahead": "後のアーヤへのスキップを許可",
+  "HifzAyaLookaheadCount": "先読みする最大アーヤ数",
+  "HifzAyaLookaheadWords": "アーヤごとに確認する単語数"
 }

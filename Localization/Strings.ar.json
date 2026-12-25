@@ -211,5 +211,12 @@
   "HifzSessionComplete": "✅ تمت الجلسة بنجاح! أحسنت!",
   "HifzNoSpeechEngine": "التعرف على الكلام غير متاح. يرجى تثبيت الكتابة بالصوت من Google.",
   "HifzMicPermissionDenied": "يلزم إذن الميكروفون لوضع الحفظ.",
-  "HifzWrongWord": "حاول مرة أخرى"
+  "HifzWrongWord": "حاول مرة أخرى",
+
+  "HifzSettingsTitle": "إعدادات الحفظ",
+  "HifzWordLookahead": "السماح بتخطي كلمات داخل الآية",
+  "HifzWordLookaheadCount": "أقصى عدد للكلمات المتخطاة",
+  "HifzAyaLookahead": "السماح بالانتقال إلى آيات لاحقة",
+  "HifzAyaLookaheadCount": "أقصى عدد للآيات",
+  "HifzAyaLookaheadWords": "عدد الكلمات المفحوصة في كل آية"
 }
