@@ -29,6 +29,9 @@ public class QuranWordMatcher
         { '\u0649', '\u064A' }, // ى (alef maqsura) → ي
     };
 
+    private static readonly char[] TanweenMarks =
+        { '\u064B', '\u064C', '\u064D', '\u08F0', '\u08F1', '\u08F2' };
+
     // Small Quran annotation characters to remove
     private static readonly HashSet<char> SmallAnnotations = new()
     {
@@ -148,6 +151,9 @@ public class QuranWordMatcher
         if (IsNormalizedMatch(normRecognized, normExpected, maxDistance))
             return true;
 
+        if (IsTanweenSpelledOut(normRecognized, expected, normExpected))
+            return true;
+
         // Standard spelling often writes the Uthmani dagger alef in full:
         // ضَلَـٰلٍ → ضلال, ٱلصَّلَوٰةَ → الصلاة, مَوْلَىٰنَا → مولانا
         if (!expected.Contains('\u0670'))
@@ -157,6 +163,22 @@ public class QuranWordMatcher
             .Replace("\u0649\u0670", "\u0627")
             .Replace('\u0670', '\u0627'));
         return IsNormalizedMatch(normRecognized, fullAlef, maxDistance);
+    }
+
+    // The recognizer sometimes writes the sound of tanween as a letter:
+    // لُوطٍ → لوطن, حَاصِبًا → حاصبن, رَحْمَةً → رحمتن
+    private static bool IsTanweenSpelledOut(string normRecognized, string expected, string normExpected)
+    {
+        if (!normRecognized.EndsWith('\u0646') || expected.IndexOfAny(TanweenMarks) < 0)
+            return false;
+
+        var stem = normExpected[^1] switch
+        {
+            '\u0627' => normExpected[..^1],
+            '\u0647' when expected.Contains('\u0629') => normExpected[..^1] + '\u062A',
+            _ => normExpected
+        };
+        return normRecognized == stem + '\u0646';
     }
 
     private static bool IsNormalizedMatch(string recognized, string expected, int maxDistance)
