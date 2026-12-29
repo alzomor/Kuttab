@@ -1,0 +1,5 @@
+build/
+scorer/bin/
+scorer/obj/
+scorer/Generated.cs
+__pycache__/
