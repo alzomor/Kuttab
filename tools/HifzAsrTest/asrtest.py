@@ -12,7 +12,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 REPO = HERE.parents[1]
-DATA = Path(os.environ.get("HIFZ_ASR_DATA", Path.home() / "kuttab-asr-data"))
+DATA = Path(os.environ.get("HIFZ_ASR_DATA", Path(__file__).resolve().parents[2] / "kuttab-asr-data"))
 RECITERS = re.findall(r'new ReciterOption \{ FolderName = "([^"]+)"', (REPO / "Kuttab.Android/SettingsActivity.cs").read_text())
 QURAN = [tuple(map(int, l.split("|")[:2])) for l in (REPO / "Kuttab.Android/Assets/quran-uthmani.txt").read_text(encoding="utf-8-sig").splitlines() if l.count("|") >= 2]
 

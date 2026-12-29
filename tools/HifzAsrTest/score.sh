@@ -2,7 +2,7 @@
 # score.sh [name...]  Scores recorded runs with the app's current matching code. No emulator needed.
 set -euo pipefail
 cd "$(dirname "$0")"
-DATA="${HIFZ_ASR_DATA:-$HOME/kuttab-asr-data}"; NAMES=("${@:-results}")
+DATA="${HIFZ_ASR_DATA:-$(dirname "$0")/../../kuttab-asr-data}"; NAMES=("${@:-results}")
 FILES=(); for n in "${NAMES[@]}"; do FILES+=("$DATA/$n.jsonl"); done
 python3 scorer/extract.py
 VER="$(git rev-parse --short HEAD)$(git diff --quiet HEAD -- ../../Kuttab.Android/HifzActivity.cs ../../Kuttab.Core/Services || echo ' + uncommitted changes')"
