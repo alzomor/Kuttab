@@ -76,6 +76,23 @@ static class Program
 
     static void Main(string[] args)
     {
+        if (args[0] == "trace")
+        {
+            var tq = File.ReadLines(args[1]).Select(l => l.TrimStart('\uFEFF').Split('|')).Where(p => p.Length >= 3).ToDictionary(p => (int.Parse(p[0]), int.Parse(p[1])), p => p[2]);
+            foreach (var line in File.ReadLines(args[2]))
+            {
+                var j = JsonDocument.Parse(line).RootElement;
+                if (j.GetProperty("id").GetString() != args[3]) continue;
+                var ev = j.GetProperty("events").EnumerateArray().Select(e => (Type: e[1].GetString()!, Text: e[2].GetString()!)).ToList();
+                var pp = args[3].Split('/'); var wds = QuranWordMatcher.TokenizeWords(tq[(int.Parse(pp[1]), int.Parse(pp[2]))]);
+                if (args.Length > 4) wds = wds.Skip(int.Parse(args[4])).ToList();
+                foreach (var e in ev) Console.Error.WriteLine($"EVENT {e.Type}: {e.Text}");
+                var g = Replay.Run(int.Parse(pp[1]), int.Parse(pp[2]), wds, ev);
+                for (int i = 0; i < wds.Count; i++) Console.Error.WriteLine($"{i,3} {(g[i] ? "GREEN" : "RED  ")} {wds[i]}");
+                return;
+            }
+            Console.Error.WriteLine("id not found"); return;
+        }
         string outDir = args[0], quran = args[1], version = args[2];
         Directory.CreateDirectory(outDir);
         var text = File.ReadLines(quran).Select(l => l.TrimStart('\uFEFF').Split('|')).Where(p => p.Length >= 3).ToDictionary(p => (int.Parse(p[0]), int.Parse(p[1])), p => p[2]);

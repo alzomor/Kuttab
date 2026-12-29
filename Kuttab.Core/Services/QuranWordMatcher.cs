@@ -24,7 +24,7 @@ public class QuranWordMatcher
         { '\u0623', '\u0627' }, // أ (alef hamza above) → ا
         { '\u0625', '\u0627' }, // إ (alef hamza below) → ا
         { '\u0624', '\u0648' }, // ؤ (waw hamza) → و
-        { '\u0626', '\u064A' }, // ئ (ya hamza) → ي
+        { '\u0626', '\u0621' }, // ئ (ya hamza) → hamza: uthmani ئ loses its mark, so both spellings normalize alike
         { '\u0629', '\u0647' }, // ة (ta marbuta) → ه
         { '\u0649', '\u064A' }, // ى (alef maqsura) → ي
     };
@@ -184,6 +184,12 @@ public class QuranWordMatcher
     private static bool IsNormalizedMatch(string recognized, string expected, int maxDistance)
     {
         if (recognized == expected)
+            return true;
+
+        // ASR writes a vowel letter the uthmani text marks only with harakat:
+        // فَوَلِّ → فولي, شَطْرَ → شطرا. Accept recognized = expected + one trailing ا/ي/و.
+        if (recognized.Length == expected.Length + 1 && recognized.StartsWith(expected) &&
+            (recognized[^1] == 'ا' || recognized[^1] == 'ي' || recognized[^1] == 'و'))
             return true;
 
         // Short words (<=3 chars on either side): exact match only.
